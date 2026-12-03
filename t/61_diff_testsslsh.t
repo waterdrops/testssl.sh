@@ -3,12 +3,13 @@
 # Baseline diff test against testssl.sh (csv output)
 #
 # We don't use a full run yet and only the certificate section.
-# There we would need to blacklist more, like:
+# There we would need to block-list more, like:
 # cert_serialNumber, cert_fingerprintSHA1, cert_fingerprintSHA256, cert
 # cert_expirationStatus, cert_notBefore, cert_notAfter, cert_caIssuers, intermediate_cert
 #
 
 use strict;
+use warnings;
 use Test::More;
 use Data::Dumper;
 use Text::Diff;
@@ -72,6 +73,11 @@ $baseline_csv =~ s/ECDH 253/ECDH 256/g;
 # this could contain the openssl path
 $cat_csv      =~ s/"engine_problem.*\n//g;
 $baseline_csv =~ s/"engine_problem.*\n//g;
+
+# remove the nonce in the CSP
+$cat_csv      =~ s/'nonce-.*'/'nonce-42'/g;
+$baseline_csv =~ s/'nonce-.*'/'nonce-42'/g;
+
 
 $diff = diff \$cat_csv, \$baseline_csv;
 

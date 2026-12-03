@@ -43,7 +43,7 @@
     </head>
     <body>
         <h2 id="name">NAME</h2>
-        <p>testssl.sh – check encryption of SSL/TLS servers</p>
+        <p>testssl.sh – check TLS/SSL encryption of servers</p>
         <h2 id="synopsis">SYNOPSIS</h2>
         <p><code>testssl.sh [OPTIONS] &lt;URI&gt;</code>,
         <code>testssl.sh [OPTIONS] --file &lt;FILE&gt;</code></p>
@@ -84,9 +84,10 @@
         <ol start="0" type="1">
         <li><p>displays a banner (see below), does a DNS lookup also for
         further IP addresses and does for the returned IP address a
-        reverse lookup. Last but not least a service check is being
-        done.</p></li>
-        <li><p>SSL/TLS protocol check</p></li>
+        reverse lookup. Also the so called DNS HTTPS record is being
+        queried and displayed (for the first IP only). Last but not
+        least a service check is being done.</p></li>
+        <li><p>SSL/TLS protocol check plus QUIC and ALPN check</p></li>
         <li><p>standard cipher categories</p></li>
         <li><p>server’s cipher preferences (server order?)</p></li>
         <li><p>forward secrecy: ciphers and elliptical curves</p></li>
@@ -224,16 +225,15 @@
         will be made in the future as a best guess by testssl.sh. The
         same can be achieved by setting the environment variable
         <code>WARNINGS</code>.</p>
-        <p><code>--socket-timeout &lt;seconds&gt;</code> This is useful
-        for socket TCP connections to a node. If the node does not
-        complete a TCP handshake (e.g. because it is down or behind a
-        firewall or there’s an IDS or a tarpit) testssl.sh may usually
-        hang for around 2 minutes or even much more. This parameter
-        instructs testssl.sh to wait at most <code>seconds</code> for
-        the handshake to complete before giving up. This option only
-        works if your OS has a timeout binary installed. SOCKET_TIMEOUT
-        is the corresponding environment variable. This doesn’t work on
-        Macs out of the box.</p>
+        <p><code>--socket-timeout &lt;seconds&gt;</code> If the node
+        does not complete a TCP handshake (e.g. because it is down or
+        behind a firewall or there’s an IDS or a tarpit) testssl.sh may
+        usually hang for around 2 minutes or even much more. This
+        parameter instructs testssl.sh to wait at most
+        <code>seconds</code> for the handshake to complete before giving
+        up. Attention: This option comes at a price: per connect you add
+        one addiitional connect. SOCKET_TIMEOUT is the corresponding
+        environment variable.</p>
         <p><code>--openssl-timeout &lt;seconds&gt;</code> This is
         especially useful for all connects using openssl and practically
         useful for mass testing. It avoids the openssl connect to hang
@@ -321,10 +321,11 @@
         <p><code>-4</code> scans only IPv4 addresses of the target, IPv6
         addresses of the target won’t be scanned.</p>
         <p><code>--ssl-native</code> Instead of using a mixture of bash
-        sockets and a few openssl s_client connects, testssl.sh uses the
-        latter (almost) only. This is faster but provides less accurate
-        results, especially for the client simulation and for cipher
-        support. For all checks you will see a warning if testssl.sh
+        sockets and a few <code>openssl s_client connect</code>s,
+        testssl.sh uses the latter (almost) only. This is faster but
+        doesn’t provides accurate results, especially for the client
+        simulation and for cipher support. Thus this is not recommended
+        anymore. For all checks you will see a warning if testssl.sh
         cannot tell if a particular check cannot be performed. For some
         checks however you might end up getting false negatives without
         a warning. Thus it is not recommended to use. It should only be
@@ -396,7 +397,8 @@
         evasion techniques by changing the variables USLEEP_SND and / or
         USLEEP_REC and maybe MAX_WAITSOCK.</p>
         <p><code>--phone-out</code> Checking for revoked certificates
-        via CRL and OCSP is not done per default. This switch instructs
+        via CRL and OCSP, as well as the HSTS preload list status via
+        hstspreload.org, is not done per default. This switch instructs
         testssl.sh to query external – in a sense of the current run –
         URIs. By using this switch you acknowledge that the check might
         have privacy issues, a download of several megabytes (CRL file)
@@ -408,11 +410,16 @@
         own CA(s) in PEM format for trust chain checks.
         <code>CAfile</code> can be a directory containing files with a
         .pem extension, a single file or multiple files as a comma
-        separated list of root CAs. Internally they will be added during
-        runtime to all CA stores. This is (only) useful for internal
-        hosts whose certificates are issued by internal CAs.
-        Alternatively ADDTL_CA_FILES is the environment variable for
-        this.</p>
+        separated list of root CAs. Quote the argument when a file or
+        directory name contains spaces, for example
+        <code>--add-ca "/path/to/Company Root CA.pem,/path/to/Other Root CA.pem"</code>.
+        Commas separate filenames and cannot be part of an individual
+        filename. Internally they will be added during runtime to all CA
+        stores. This is (only) useful for internal hosts whose
+        certificates are issued by internal CAs. Alternatively
+        ADDTL_CA_FILES is the environment variable for this.</p>
+        <p><code>--rating-only</code> makes testssl.sh do the bare
+        minimum to allow rating to succeed. See RATING for more</p>
         <h3 id="single-check-options">SINGLE CHECK OPTIONS</h3>
         <p>Any single check switch supplied as an argument prevents
         testssl.sh from doing a default run. It just takes this and if
@@ -439,7 +446,8 @@
         ciphers, here: per protocol. If you want to display each cipher
         tested you need to add <code>--show-each</code>. The output is
         sorted by security strength, it lists the encryption bits
-        though.</p>
+        though. Note: This is a deprecated switch to be removed latest
+        at the next release.</p>
         <p><code>-s, --std, --categories</code> tests certain lists of
         cipher suites / cipher categories by strength.
         (<code>--standard</code> is deprecated.) Those lists are
@@ -480,7 +488,9 @@
         the openssl-bad version is used testssl.sh will e.g. for HTTP
         header checks switch to <code>/usr/bin/openssl</code> (or when
         defined via ENV to OPENSSL2). Also this will be tried for the
-        QUIC check.</p>
+        QUIC check. You will get an additional message if the DNS HTTPS
+        Resource Record matches the QUIC finding. Also if there are
+        negative consequences (h3 advertised but not offered).</p>
         <p><code>-P, --server-preference, --preference</code> displays
         the servers preferences: cipher order, with used openssl client:
         negotiated protocol and cipher. If there’s a cipher order
@@ -546,7 +556,11 @@
         <code>--assume-http</code>. It tests several HTTP headers
         like</p>
         <ul>
-        <li>HTTP Strict Transport Security (HSTS)</li>
+        <li>HTTP Strict Transport Security (HSTS)
+        <ul>
+        <li>HSTS preload list status (when <code>--phone-out</code>
+        supplied)</li>
+        </ul></li>
         <li>HTTP Public Key Pinning (HPKP)</li>
         <li>Server banner</li>
         <li>HTTP date+time</li>
@@ -557,7 +571,8 @@
         <li>Web server modules</li>
         <li>IPv4 address in header</li>
         <li>Cookie (including Secure/HTTPOnly flags)</li>
-        <li>Decodes BIG IP F5 non-encrypted cookies</li>
+        <li>Decodes BIG IP F5 and Citrix Netscaler (ADC) non-encrypted
+        cookies</li>
         <li>Security headers (X-Frame-Options, X-XSS-Protection,
         Expect-CT,… , CSP headers). Nonsense is not yet detected
         here.</li>
@@ -576,17 +591,7 @@
         GREASE, see RFC 8701. This check doesn’t run per default.</p>
         <h3 id="vulnerabilities">VULNERABILITIES</h3>
         <p><code>-U, --vulnerable, --vulnerabilities</code> Just tests
-        all (of the following) vulnerabilities. The environment variable
-        <code>VULN_THRESHLD</code> determines after which value a
-        separate headline for each vulnerability is being displayed.
-        Default is <code>1</code> which means if you check for two
-        vulnerabilities, only the general headline for vulnerabilities
-        section is displayed – in addition to the vulnerability and the
-        result. Otherwise each vulnerability or vulnerability section
-        gets its own headline in addition to the output of the name of
-        the vulnerability and test result. A vulnerability section is
-        comprised of more than one check, e.g. the renegotiation
-        vulnerability check has two checks, so has Logjam.</p>
+        all (of the following) vulnerabilities.</p>
         <p><code>-H, --heartbleed</code> Checks for Heartbleed, a memory
         leakage in openssl. Unless the server side doesn’t support the
         heartbeat extension it is likely that this check runs into a
@@ -602,8 +607,9 @@
         <p><code>--OP, --opossum</code> Checks for HTTP to HTTPS upgrade
         vulnerability named Opossum.</p>
         <p><code>--BB, --robot</code> Checks for vulnerability to ROBOT
-        / (<em>Return Of Bleichenbacher’s Oracle Threat</em>)
-        attack.</p>
+        / (<em>Return Of Bleichenbacher’s Oracle Threat</em>) attack.
+        The predefined timeout of 5 seconds can be changed with the
+        environment variable <code>ROBOT_TIMEOUT</code>.</p>
         <p><code>--SI, --starttls-injection</code> Checks for STARTTLS
         injection vulnerabilities (SMTP, IMAP, POP3 only).
         <code>socat</code> and OpenSSL &gt;=1.1.0 is needed.</p>
@@ -660,6 +666,34 @@
         Windows. In the end the server banner is being looked at.</p>
         <p><code>--rc4, --appelbaum</code> Checks which RC4 stream
         ciphers are being offered.</p>
+        <h3 id="omitting-individual-checks">OMITTING INDIVIDUAL
+        CHECKS</h3>
+        <p><code>--no-&lt;check&gt;</code> Turn one check off and omit
+        it from the run, e.g. <code>--no-robot</code> or
+        <code>--no-client-simulation</code>. Valid
+        <code>&lt;check&gt;</code> are the checks listed in the sections
+        above:</p>
+        <ul>
+        <li>non-vulnerability checks: cipher_per_proto, protocols,
+        cipherlists, server_defaults, server_preference, header,
+        client_simulation, fs, grease, rating</li>
+        <li>individual vulnerability checks: heartbleed, ccs_injection,
+        ticketbleed, opossum, robot, renegotiation, crime, breach,
+        poodle, tls_fallback_scsv, sweet32, freak, drown, logjam, beast,
+        lucky13, winshock, rc4, starttls_injection</li>
+        <li><code>vulnerabilities</code> (also <code>vulns</code>) as an
+        umbrella switch for all vulnerability checks</li>
+        </ul>
+        <p>Dashes and underscores are interchangeable,
+        i.e. <code>--no-client-simulation</code> is the same as
+        <code>--no-client_simulation</code>. The switch can be repeated.
+        An unknown <code>&lt;check&gt;</code> is rejected with an error
+        message and a non-zero exit status.</p>
+        <p>Checks are interdependent, specifically for the rating: it
+        automatically gets disabled, when not all required functions are
+        executed (e.g when checking for a single vulnerabilities).
+        <code>--disable-rating</code> is deprecated but continues to
+        work.</p>
         <h3 id="output-options">OUTPUT OPTIONS</h3>
         <p><code>-q, --quiet</code> Normally testssl.sh displays a
         banner on stdout with several version information, usage rights
@@ -726,10 +760,6 @@
         <li>display bytes received via sockets</li>
         <li>whole 9 yards</li>
         </ol>
-        <p><code>--disable-rating</code> disables rating. Rating
-        automatically gets disabled, to not give a wrong or misleading
-        grade, when not all required functions are executed (e.g when
-        checking for a single vulnerabilities).</p>
         <h3 id="file-output-options">FILE OUTPUT OPTIONS</h3>
         <p><code>--log, --logging</code> Logs stdout also to
         <code>${NODE}-p${port}${YYYYMMDD-HHMM}.log</code> in current
@@ -868,6 +898,91 @@
         be appended to <code>&lt;fname_prefix&gt;</code>.</p>
         <p>A few file output options can also be preset via environment
         variables.</p>
+        <h3 id="json-and-csv-results">JSON AND CSV RESULTS</h3>
+        <p>The JSON and CSV formats contain findings rather than a copy
+        of the terminal layout. Use the named fields to interpret a
+        result, not its position or the color of the corresponding
+        terminal text.</p>
+        <h4 id="finding-fields">Finding fields</h4>
+        <p>Flat JSON (<code>--json</code>, <code>--jsonfile</code>) is a
+        JSON array of finding objects, not one independent JSON document
+        per line. The fields are strings, including
+        <code>port</code>:</p>
+        <ul>
+        <li><code>id</code>: identifier of the check,
+        e.g. <code>TLS1_2</code> for TLS 1.2 support or
+        <code>heartbleed</code> for the Heartbleed check. The same
+        identifier can occur for different targets in one report.</li>
+        <li><code>ip</code>: the supplied hostname (or IP address),
+        followed by <code>/</code> and the IP address being tested.
+        Despite its name, this field is not just an IP address.</li>
+        <li><code>port</code>: the port being tested.</li>
+        <li><code>severity</code>: the assessment of this finding, as
+        described below.</li>
+        <li><code>finding</code>: the result text, such as
+        <code>offered</code> or <code>not offered</code>. Read it
+        together with <code>id</code> and <code>severity</code>.</li>
+        <li><code>cve</code>, <code>cwe</code>: related CVE and CWE
+        identifiers, when available. JSON omits these fields when they
+        are empty. A string can contain multiple identifiers separated
+        by spaces. Their presence identifies the check’s subject, not
+        necessarily a vulnerability in the target: a negative
+        vulnerability check can also include them.</li>
+        </ul>
+        <p>CSV uses the same values, with the following header and
+        column order:</p>
+        <pre><code>&quot;id&quot;,&quot;fqdn/ip&quot;,&quot;port&quot;,&quot;severity&quot;,&quot;finding&quot;,&quot;cve&quot;,&quot;cwe&quot;</code></pre>
+        <p>The <code>fqdn/ip</code> column corresponds to flat JSON’s
+        <code>ip</code> field. Empty CVE and CWE values remain empty CSV
+        fields. Use a CSV reader that understands quoted fields, since a
+        finding can contain commas.</p>
+        <h4 id="structured-json">Structured JSON</h4>
+        <p>Pretty JSON (<code>--json-pretty</code>,
+        <code>--jsonfile-pretty</code>) changes the structure, not just
+        the indentation. Its top-level object contains scan metadata and
+        a <code>scanResult</code> array. Each entry describes a tested
+        endpoint using <code>targetHost</code>, <code>ip</code> (the IP
+        address alone), <code>port</code>, <code>rDNS</code> and
+        <code>service</code>. Findings are grouped into section arrays
+        such as <code>protocols</code>, <code>serverDefaults</code> and
+        <code>vulnerabilities</code>.</p>
+        <p>These finding objects contain <code>id</code>,
+        <code>severity</code>, <code>finding</code> and any available
+        <code>cve</code> or <code>cwe</code>; the target and port are
+        inherited from the enclosing endpoint object rather than
+        repeated in every finding. Only the selected checks are run, so
+        consumers should not require every section to be present.
+        Client-side problems can also be reported in top-level
+        <code>clientProblem</code> arrays with a numeric suffix.</p>
+        <h4 id="interpreting-severity">Interpreting severity</h4>
+        <ul>
+        <li><code>OK</code>: a positive result, corresponding to the
+        green/light green terminal ratings (blue/light blue with
+        <code>--colorblind</code>).</li>
+        <li><code>INFO</code>: information without a positive or
+        negative assessment. It does not by itself indicate a security
+        problem, nor does it mean a check failed.</li>
+        <li><code>LOW</code>, <code>MEDIUM</code>, <code>HIGH</code>,
+        <code>CRITICAL</code>: findings of increasing severity,
+        corresponding to yellow, brown, red and light red terminal
+        ratings respectively.</li>
+        <li><code>WARN</code>, <code>FATAL</code>: scanning problems or
+        errors, not vulnerability severity levels. Review the finding
+        text; a check which could not be completed must not be treated
+        as a successful negative result.</li>
+        </ul>
+        <p>Individual cipher findings in the server preference and
+        cipher tests can carry a severity reflecting the cipher’s
+        quality, in addition to the summary findings for cipher
+        categories.</p>
+        <p><code>--severity LOW</code> (or a higher threshold) filters
+        findings in CSV and both JSON formats, excluding
+        <code>INFO</code> and <code>OK</code>. <code>WARN</code> and
+        <code>FATAL</code> are retained regardless of the threshold. A
+        missing finding therefore does not prove that the target passed
+        a check: the check may not have been selected, or the finding
+        may have been filtered out. See COLOR RATINGS for the terminal
+        presentation.</p>
         <h3 id="color-ratings">COLOR RATINGS</h3>
         <p>Testssl.sh makes use of (the eight) standard terminal colors.
         The color scheme is as follows:</p>
@@ -959,6 +1074,8 @@
         applies only to the ServerHello after sending the Heartbleed
         payload. Don’t change this unless you’re absolutely sure what
         you’re doing. Value is in seconds.</li>
+        <li>ROBOT_TIMEOUT is similar to above and applies to the ROBOT
+        check.</li>
         <li>MEASURE_TIME_FILE For seldom cases when you don’t want the
         scan time to be included in the output you can set this to
         false.</li>
@@ -984,6 +1101,15 @@
         <li>DAYS2WARN2 is the second threshold when you’ll be warning of
         a certificate expiration of a host, preset to 30 (days). For
         Let’s Encrypt this value will be divided internally by 2.</li>
+        <li>DAYS_VALID_SHORTLIVED is preset to 10 (days). Certificates
+        with a total validity period (notAfter - notBefore) of this many
+        days or fewer are treated as intentionally short-lived (see
+        “Short-lived Subscriber Certificate” in the CA/Browser Forum
+        Baseline Requirements, e.g. Let’s Encrypt’s 6-day profile). They
+        are not being warned of for their short lifespan. A warning is
+        issued only when less than 24 hours of validity are left, and
+        only for certificates whose total validity period is more than
+        24 hours.</li>
         <li>TESTSSL_INSTALL_DIR is the derived installation directory of
         testssl.sh. Relatively to that the <code>bin</code> and
         mandatory <code>etc</code> directory will be looked for.</li>
@@ -999,13 +1125,13 @@
         TCP socket connection may fail before the program gives up and
         terminates. The default is 2. You can increase it to a higher
         value if you frequently see a message like <em>Fatal error:
-        repeated openssl s_client connect problem, doesn’t make sense to
-        continue</em>.</li>
+        repeated TCP connect problems, giving up</em>.</li>
         <li>MAX_OSSL_FAIL: A number which tells testssl.sh how often an
         OpenSSL s_client connect may fail before the program gives up
         and terminates. The default is 2. You can increase it to a
         higher value if you frequently see a message like <em>Fatal
-        error: repeated TCP connect problems, giving up</em>.</li>
+        error: repeated openssl s_client connect problem, doesn’t make
+        sense to continue</em>.</li>
         <li>MAX_HEADER_FAIL: A number which tells testssl.sh how often a
         HTTP GET request over OpenSSL may return an empty file before
         the program gives up and terminates. The default is 3. Also here
@@ -1076,12 +1202,12 @@
         <p>To implement a new grading cap, simply call the
         <code>set_grade_cap()</code> function, with the grade and a
         reason:</p>
-        <div class="sourceCode" id="cb2"><pre
-        class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">set_grade_cap</span> <span class="st">&quot;D&quot;</span> <span class="st">&quot;Vulnerable to documentation&quot;</span></span></code></pre></div>
+        <div class="sourceCode" id="cb3"><pre
+        class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">set_grade_cap</span> <span class="st">&quot;D&quot;</span> <span class="st">&quot;Vulnerable to documentation&quot;</span></span></code></pre></div>
         <p>To implement a new grade warning, simply call the
         <code>set_grade_warning()</code> function, with a message:</p>
-        <div class="sourceCode" id="cb3"><pre
-        class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">set_grade_warning</span> <span class="st">&quot;Documentation is always right&quot;</span></span></code></pre></div>
+        <div class="sourceCode" id="cb4"><pre
+        class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">set_grade_warning</span> <span class="st">&quot;Documentation is always right&quot;</span></span></code></pre></div>
         <h4
         id="implementing-a-new-check-which-contains-grade-caps">Implementing
         a new check which contains grade caps</h4>
@@ -1089,7 +1215,9 @@
         that sets grade caps, the <code>set_rating_state()</code> has to
         be updated (i.e. the <code>$do_mycheck</code> variable-name has
         to be added to the loop, and <code>$nr_enabled</code>
-        if-statement has to be incremented)</p>
+        if-statement has to be incremented), and the
+        <code>--rating-only</code> switch statement needs to have
+        <code>$do_mycheck=true</code> added</p>
         <p>The <code>set_rating_state()</code> automatically disables
         rating, if all the required checks are <em>not</em> enabled.
         This is to prevent giving out a misleading or wrong grade.</p>
@@ -1125,6 +1253,10 @@
         <p>As opposed to the first example it also tests the IPv6 part –
         supposed you have an IPv6 network and your openssl supports IPv6
         (see above).</p>
+        <pre><code>  testssl.sh --full --no-robot --no-client-simulation https://testssl.sh</code></pre>
+        <p>Runs all checks but the ROBOT and client simulation ones.
+        Rating is dropped because not all checks needed for it were
+        performed.</p>
         <pre><code>  testssl.sh -t smtp smtp.gmail.com:25</code></pre>
         <p>Checks are done via a STARTTLS handshake on the plain text
         port 25. It checks every IP on smtp.gmail.com.</p>
@@ -1199,6 +1331,8 @@
         Extensibility (GREASE) to TLS Extensibility</li>
         <li>RFC 9000: QUIC: A UDP-Based Multiplexed and Secure
         Transport</li>
+        <li>RFC 9460: Service Binding and Parameter Specification via
+        the DNS (SVCB and HTTPS Resource Records)</li>
         <li>W3C CSP: Content Security Policy Level 1-3</li>
         <li>TLSWG Draft: The Transport Layer Security (TLS) Protocol
         Version 1.3</li>

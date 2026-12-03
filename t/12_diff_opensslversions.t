@@ -5,6 +5,7 @@
 # This runs a basic test with the supplied openssl vs /usr/bin/openssl
 
 use strict;
+use warnings;
 use Test::More;
 use Data::Dumper;
 use Text::Diff;
@@ -21,7 +22,10 @@ my $diff="";
 my $distro_openssl="/usr/bin/openssl";
 my @args="";
 # that can be done better but I am a perl n00b ;-)
-my $os=`perl -e 'print "$^O";'`;
+my $os="$^O";
+
+# useful against "failed to flush stdout" messages
+STDOUT->autoflush(1);
 
 die "Unable to open $prg" unless -f $prg;
 die "Unable to open $distro_openssl" unless -f $distro_openssl;
@@ -79,6 +83,10 @@ $cat_csvfile2 =~ s/HTTP_headerTime.*\n//g;
 $cat_csvfile  =~  s/"engine_problem.*\n//g;
 $cat_csvfile2  =~ s/"engine_problem.*\n//g;
 
+# Google has KEMs for TLS 1.3 which the local openssl has not - yet
+$cat_csvfile  =~  s/MLKEM1024  AESGCM/ECDH 253   AESGCM/g;
+$cat_csvfile  =~  s/MLKEM1024  ChaCha20/ECDH 253   ChaCha20/g;
+
 # PR #2628. TL:DR; make the kx between tls_sockets() and openssl the same for this CI run
 $cat_csvfile  =~  s/ECDH 256/ECDH 253/g;
 $cat_csvfile  =~  s/ECDH\/MLKEM/ECDH 253  /g;
@@ -90,6 +98,11 @@ $cat_csvfile2 =~ s/.nonce-.* //g;
 # Fix IP addresses. Needed when we don't hit the same IP address. We just remove them
 $cat_csvfile  =~ s/","google.com\/.*","443/","google.com","443/g;
 $cat_csvfile2 =~ s/","google.com\/.*","443/","google.com","443/g;
+
+# Address differences in QUIC: Ubuntu 24.04's openssl still doesn't support QUIC, MacOS 26 does
+# (Status 06/2026, should be checked later)
+$cat_csvfile  =~  s/"QUIC".*\n//g;
+$cat_csvfile2  =~ s/"QUIC".*\n//g;
 
 
 if ( $os eq "darwin" ){
